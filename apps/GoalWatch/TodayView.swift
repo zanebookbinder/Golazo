@@ -23,6 +23,10 @@ struct TodayView: View {
                 }
             }
 
+            if let block = model.calorieBlockStats() {
+                CalorieBlockCard(stats: block)
+            }
+
             Section {
                 ForEach(model.data.activeGoals) { goal in
                     NavigationLink {

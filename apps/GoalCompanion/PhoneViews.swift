@@ -48,6 +48,9 @@ struct PhoneTodayView: View {
                     NavigationLink { ChallengeDetailView() } label: { ChallengeCard(stats: stats) }
                 }
             }
+            if let block = model.calorieBlockStats() {
+                Section { CalorieBlockCard(stats: block) }
+            }
             Section {
                 ForEach(model.data.activeGoals) { goal in
                     NavigationLink {

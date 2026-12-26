@@ -257,6 +257,15 @@ final class AppModel {
         }
     }
 
+    // MARK: Calorie block
+
+    /// Nil outside the block's dates, so the card only shows Jan 4 – Feb 11, 2027.
+    func calorieBlockStats() -> CalorieBlockStats? {
+        guard CalorieBlock.contains(today) else { return nil }
+        return CalorieBlockStats.compute(calorieDays: Array((data.calorieDays ?? [:]).values),
+                                         metrics: Array(data.metrics.values), today: today)
+    }
+
     // MARK: Account
 
     func signIn(_ session: AuthSession) async {

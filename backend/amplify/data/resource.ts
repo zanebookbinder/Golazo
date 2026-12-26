@@ -70,6 +70,29 @@ const schema = a.schema({
     .identifier(['ownerId', 'sk'])
     .authorization((allow) => [allow.ownerDefinedIn('ownerId').identityClaim('sub')]),
 
+  /**
+   * One day's calorie summary, pushed nightly by Muse from the Calorie Tracker space
+   * (food intake lives there; burn comes from Apple Health). sk = date (yyyy-MM-dd), so the
+   * range read below reuses queryOwnerRange. Written only through upsertCalorieDay (API key);
+   * the owner (and a shared viewer, via calorieDaysFor) reads it. The model-level rule is
+   * read-only for the owner so the generated operations can't be used to write it.
+   */
+  CalorieDay: a
+    .model({
+      ownerId: a.string().required(),
+      sk: a.string().required(),
+      date: a.date().required(),
+      intakeKcal: a.float(),
+      activeKcal: a.float(),
+      basalKcal: a.float(),
+      /** intake − (active + basal); negative is a deficit. */
+      netKcal: a.float(),
+      cardioMinutes: a.float(),
+      changedAt: a.datetime().required(),
+    })
+    .identifier(['ownerId', 'sk'])
+    .authorization((allow) => [allow.ownerDefinedIn('ownerId').identityClaim('sub').to(['read'])]),
+
   /** Lets viewerId read ownerId's records. Created only by acceptInvite. */
   Share: a
     .model({
@@ -158,6 +181,29 @@ const schema = a.schema({
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.custom({ dataSource: a.ref('DaySummary'), entry: './resolvers/putOwned.js' })),
 
+  /**
+   * Muse's nightly push. API-key only: the key can upsert CalorieDay records and nothing else
+   * (no other operation accepts it). The resolver can't check identity.sub (an API key has
+   * none), so it trusts the ownerId argument — anyone holding the key could write a CalorieDay
+   * for any ownerId, which is why the key stays in Muse's Secure Vault.
+   */
+  upsertCalorieDay: a
+    .mutation()
+    .arguments({
+      ownerId: a.string().required(),
+      sk: a.string().required(),
+      date: a.date().required(),
+      intakeKcal: a.float(),
+      activeKcal: a.float(),
+      basalKcal: a.float(),
+      netKcal: a.float(),
+      cardioMinutes: a.float(),
+      changedAt: a.datetime().required(),
+    })
+    .returns(a.ref('CalorieDay'))
+    .authorization((allow) => [allow.publicApiKey()])
+    .handler(a.handler.custom({ dataSource: a.ref('CalorieDay'), entry: './resolvers/putCalorieDay.js' })),
+
   // MARK: Reads (owner or shared viewer)
 
   goalsFor: a
@@ -188,6 +234,16 @@ const schema = a.schema({
     .handler([
       a.handler.custom({ dataSource: a.ref('Share'), entry: './resolvers/checkAccess.js' }),
       a.handler.custom({ dataSource: a.ref('Metric'), entry: './resolvers/queryOwnerRange.js' }),
+    ]),
+
+  calorieDaysFor: a
+    .query()
+    .arguments({ ownerId: a.string().required(), from: a.string().required(), to: a.string().required() })
+    .returns(a.ref('CalorieDay').array())
+    .authorization((allow) => [allow.authenticated()])
+    .handler([
+      a.handler.custom({ dataSource: a.ref('Share'), entry: './resolvers/checkAccess.js' }),
+      a.handler.custom({ dataSource: a.ref('CalorieDay'), entry: './resolvers/queryOwnerRange.js' }),
     ]),
 
   // MARK: Sharing
@@ -221,5 +277,8 @@ export const data = defineData({
   schema,
   authorizationModes: {
     defaultAuthorizationMode: 'userPool',
+    // Only upsertCalorieDay accepts the key. It lands in amplify_outputs.json as data.api_key
+    // after deploy; copy it into Muse's Secure Vault, never into the repo or chat.
+    apiKeyAuthorizationMode: { expiresInDays: 365 },
   },
 });

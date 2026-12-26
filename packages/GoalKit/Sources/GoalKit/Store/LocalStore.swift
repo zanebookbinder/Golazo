@@ -29,6 +29,9 @@ public struct StoreData: Codable, Sendable {
     public var partners: [String: PartnerData] = [:]
     public var preferences = Preferences()
     public var challenge: Challenge?
+    /// Pushed calorie summaries by day ("yyyy-MM-dd"). Optional so stores written before
+    /// this field existed still decode.
+    public var calorieDays: [String: CalorieDay]?
 
     /// The current challenge, ignoring a removed one.
     public var activeChallenge: Challenge? {
