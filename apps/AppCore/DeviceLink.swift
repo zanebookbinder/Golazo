@@ -16,6 +16,8 @@ final class DeviceLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         static let metrics = "metrics"
         static let alert = "alert"
         static let challenge = "challenge"
+        static let tracksWeight = "tracksWeight"
+        static let weightUnit = "weightUnit"
     }
 
     private var lastContext: Data?
@@ -40,6 +42,8 @@ final class DeviceLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         guard isPaired else { return }
         var context: [String: Any] = [Key.recapMinutes: data.preferences.recapMinutes]
         context[Key.goals] = try? JSONEncoder().encode(data.goals)
+        context[Key.tracksWeight] = data.preferences.tracksWeight
+        context[Key.weightUnit] = data.preferences.weightUnit
         context[Key.challenge] = data.challenge.flatMap { try? JSONEncoder().encode($0) }
         #if os(iOS)
         context[Key.session] = session.flatMap { try? JSONEncoder().encode($0) }
@@ -94,7 +98,9 @@ final class DeviceLink: NSObject, WCSessionDelegate, @unchecked Sendable {
         let recap = context[Key.recapMinutes] as? Int
         let challenge = (context[Key.challenge] as? Data).flatMap { try? JSONDecoder().decode(Challenge.self, from: $0) }
         Task { @MainActor in
-            await AppModel.shared.applyRemote(session: remoteSession, goals: goals, recapMinutes: recap, challenge: challenge)
+            await AppModel.shared.applyRemote(session: remoteSession, goals: goals, recapMinutes: recap, challenge: challenge,
+                                              tracksWeight: context[Key.tracksWeight] as? Bool,
+                                              weightUnit: context[Key.weightUnit] as? String)
         }
     }
 

@@ -125,7 +125,7 @@ struct GoalEvaluatorTests {
         #expect(GoalEvaluator.questions(for: [summary]).isEmpty)
 
         let unmeasured = GoalEvaluator.evaluate(goal, metrics: [], day: day, now: at(21), calendar: calendar)
-        #expect(GoalEvaluator.questions(for: [unmeasured]) == [.pickups])
+        #expect(GoalEvaluator.questions(for: [unmeasured]).isEmpty) // the next morning's snapshot measures pickups
     }
 
     @Test func overeatingLatestAnswerWins() {

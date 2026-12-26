@@ -1,47 +1,52 @@
 import GoalKit
 import SwiftUI
 
-/// Today's goals, with the recap questions at the top when they're due (tonight, or yesterday's if
-/// still unanswered). Tap a goal for its page.
+/// The Golazo page: you and your partner side by side, one section per goal. The recap questions sit at the top when they're due. Tap a goal for its page.
+/// watchOS doesn't allow WebSocket subscriptions outside audio apps, so your partner's goals are
+/// polled every minute while this page is on screen.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    /// Pages stay loaded when swiped away, so polling is tied to being the current page.
+    var isVisible: Bool
+    @State private var open: GoalOpen?
 
     var body: some View {
         List {
-            if let celebration = model.tonightCelebration {
+            if let celebration = model.celebration {
                 CelebrationBanner(celebration: celebration)
             }
             ForEach(model.questionDays, id: \.self) { day in
                 QuestionsCard(day: day)
             }
 
-            if let stats = model.challengeStats() {
-                NavigationLink {
-                    ChallengeDetailView()
-                } label: {
-                    ChallengeCard(stats: stats)
-                }
-            }
+            SideBySideToday(open: $open)
 
-            Section {
-                ForEach(model.data.activeGoals) { goal in
+            if model.tracksWeight {
+                Section {
                     NavigationLink {
-                        GoalDayView(goal: goal, day: model.today)
+                        WatchWeightView()
                     } label: {
-                        GoalRowContent(goal: goal, summary: model.summary(goal, on: model.today))
+                        LabeledContent {
+                            Text(model.weight(on: model.today).map { model.weightUnit.format($0) } ?? "Add")
+                        } label: {
+                            Label("Weight", systemImage: "scalemass")
+                        }
                     }
                 }
-            } header: {
-                Text("\(hitCount) of \(applicableCount) completed")
-            } footer: {
-                Text("Swipe for History, Partner, and Settings.")
+            }
+
+            Section {} footer: {
+                Text("Swipe for Challenge, History, and Settings.")
             }
         }
+        .goalOpenDestination($open, day: model.today)
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
+        .task(id: isVisible) {
+            while isVisible, model.isSignedIn, !Task.isCancelled {
+                await model.refreshPartners()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
-
-    private var todays: [DaySummary] { model.data.summaries(for: model.today) }
-    private var hitCount: Int { todays.filter { $0.status == .hit }.count }
-    private var applicableCount: Int { todays.filter { $0.status != .off }.count }
 }

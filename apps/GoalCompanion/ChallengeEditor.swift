@@ -1,6 +1,20 @@
 import GoalKit
 import SwiftUI
 
+/// The Challenge tab: progress, with Start / Edit.
+struct PhoneChallengeView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ChallengeDetailView()
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink(model.data.activeChallenge == nil ? "Start" : "Edit") { ChallengeEditor() }
+                }
+            }
+    }
+}
+
 /// Create or change the challenge period. Syncs to the Watch.
 struct ChallengeEditor: View {
     @Environment(AppModel.self) private var model

@@ -182,7 +182,7 @@ struct GoalDayView: View {
             } else if summary?.status == .off {
                 Section { Text("No wake-up goal on \(day.start().formatted(.dateTime.weekday(.wide)))s").foregroundStyle(.secondary) }
             }
-        case .steps, .screenTime, .pickups, .overeating:
+        case .steps, .screenTime, .pickups, .overeating, .weight:
             // Just the result (shown above).
             EmptyView()
         }
@@ -211,7 +211,7 @@ struct GoalDayView: View {
         switch goal.type {
         case .steps, .workout, .screenTime: true
         case .pickups, .wakeup: summary?.value != nil || dayMetrics.contains { $0.source != .manual }
-        case .overeating: false
+        case .overeating, .weight: false
         case .phoneBeforeBed: true
         }
     }
@@ -282,7 +282,7 @@ struct GoalDayView: View {
         case .screenTime: "screen time"
         case .pickups: "pickups"
         case .wakeup: "wake-up time"
-        case .overeating, .phoneBeforeBed: ""
+        case .overeating, .phoneBeforeBed, .weight: ""
         }
     }
 

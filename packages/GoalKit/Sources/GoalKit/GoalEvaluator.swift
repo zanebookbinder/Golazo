@@ -55,6 +55,7 @@ public enum GoalEvaluator {
                 case .wakeup: edit.value <= goal.target + wakeupToleranceMinutes
                 case .overeating: edit.value < 1
                 case .phoneBeforeBed: edit.value >= 1
+                case .weight: true
                 }
                 return summary(hit ? .hit : .missed, edit.value, .manual)
             default:
@@ -111,6 +112,9 @@ public enum GoalEvaluator {
             guard let answer = latest(answers, source: .manual) else { return summary(.pending, nil, .selfReported) }
             return summary(answer.value >= 1 ? .missed : .hit, answer.value, .selfReported)
 
+        case .weight:
+            return summary(.off, nil) // a log, not a goal
+
         case .phoneBeforeBed:
             return Bedtime.evaluate(goal, metrics: relevant, night: day, now: now, calendar: calendar) { status, value, upper, confidence in
                 summary(status, value, upper: upper, confidence)
@@ -142,7 +146,8 @@ public enum GoalEvaluator {
             guard summary.status == .pending else { return false }
             switch summary.goalType {
             case .overeating: return true
-            case .pickups, .wakeup: return summary.value == nil
+            // Pickups aren't asked: the next morning's Yesterday snapshot measures them.
+            case .wakeup: return summary.value == nil
             // Asked only once the next afternoon has passed without enough data (see Bedtime).
             case .phoneBeforeBed: return summary.confidence == .selfReported
             default: return false
@@ -213,6 +218,7 @@ public enum GoalFormat {
         case .overeating: "None"
         case .wakeup: "By \(clock(minutesAfterMidnight: goal.target))"
         case .phoneBeforeBed: "No phone \(Int(goal.target)) min before sleep"
+        case .weight: ""
         }
     }
 
@@ -254,6 +260,8 @@ public enum GoalFormat {
             case .missed: return "Did over-eat"
             default: return "Answer in recap"
             }
+        case .weight:
+            return summary.value.map { String(format: "%.1f kg", $0) } ?? "–"
         case .phoneBeforeBed:
             guard let onset = summary.value else {
                 return summary.confidence == .selfReported ? "Answer in recap" : "After you sleep"
@@ -276,7 +284,7 @@ public enum GoalFormat {
             return "\(approx)\(Int(value.rounded())) \(goal.workoutMeasure == .exerciseMinutes ? "exercise" : "workout") min"
         case .screenTime: return "\(approx)\(duration(minutes: value)) screen time"
         case .pickups: return "\(approx)\(Int(value.rounded())) pickups"
-        case .overeating, .wakeup, .phoneBeforeBed: return ""
+        case .overeating, .wakeup, .phoneBeforeBed, .weight: return ""
         }
     }
 
@@ -290,7 +298,7 @@ public enum GoalFormat {
         case .steps, .workout, .screenTime, .pickups:
             guard goal.target > 0 else { return 0 }
             return min(1, (summary.value ?? 0) / goal.target)
-        case .overeating, .wakeup, .phoneBeforeBed:
+        case .overeating, .wakeup, .phoneBeforeBed, .weight:
             return summary.status == .pending ? 0 : 1
         }
     }

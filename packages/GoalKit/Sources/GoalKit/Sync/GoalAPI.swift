@@ -46,6 +46,17 @@ public struct GoalAPI: Sendable {
             field: "putUser", as: Ack.self)
     }
 
+    /// Registers this device's push token so the backend can wake the app to upload.
+    public func registerDevice(ownerId: String, token: String, bundleId: String, environment: String) async throws {
+        struct Vars: Encodable, Sendable { var ownerId, id, bundleId, environment: String }
+        _ = try await client.send("""
+            mutation RegisterDevice($ownerId: String!, $id: String!, $bundleId: String!, $environment: String!) {
+              registerDevice(ownerId: $ownerId, id: $id, bundleId: $bundleId, environment: $environment) { ownerId }
+            }
+            """, variables: Vars(ownerId: ownerId, id: token, bundleId: bundleId, environment: environment),
+            field: "registerDevice", as: Ack.self)
+    }
+
     // MARK: Reads (owner or partner)
 
     public func goals(ownerId: String) async throws -> [Goal] {

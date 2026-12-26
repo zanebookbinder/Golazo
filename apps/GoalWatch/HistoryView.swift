@@ -5,7 +5,7 @@ import SwiftUI
 /// the app's pages). Tap a day in the week or month to see that day; tap a goal for its page.
 struct HistoryView: View {
     @Environment(AppModel.self) private var model
-    var owner: Owner = .me
+    @Binding var owner: Owner
 
     enum Scale: String, CaseIterable {
         case day = "Day", week = "Week", month = "Month"
@@ -51,8 +51,19 @@ struct HistoryView: View {
 
                 switch scale {
                 case .day: dayList
-                case .week: WeekGrid(goals: goals, days: anchor.week(), summary: summary, onSelect: show)
+                case .week:
+                    WeekGrid(goals: goals, days: anchor.week(), summary: summary, onSelect: show)
+                        .frame(maxWidth: .infinity)
                 case .month: MonthGrid(goals: goals, month: anchor.month(), summary: summary, dotSize: 3.5, onSelect: show)
+                }
+
+                if let partner = model.partner {
+                    Button(owner.isMe ? "Show partner history" : "Show my history") {
+                        owner = owner.isMe ? .partner(partner.ownerId) : .me
+                    }
+                    .font(.footnote)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
                 }
             }
         }
@@ -61,20 +72,6 @@ struct HistoryView: View {
             let days = scale == .month ? anchor.month() : anchor.week()
             try? await model.engine.pullSummaries(from: days.first!, through: days.last!)
             await model.reload()
-        }
-        .modifier(PartnerTitle(owner: owner))
-    }
-
-    /// Your History is a page whose title comes from the page view; a partner's is pushed and titles itself.
-    private struct PartnerTitle: ViewModifier {
-        var owner: Owner
-
-        func body(content: Content) -> some View {
-            if case .partner = owner {
-                content.navigationTitle("History")
-            } else {
-                content
-            }
         }
     }
 
@@ -110,6 +107,12 @@ struct HistoryView: View {
 
     private var dayList: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if anchor <= model.today, isPerfect(goals, anchor, summary) {
+                Label(Celebration.goooool.title, systemImage: "star.fill")
+                    .font(.caption.weight(.heavy))
+                    .foregroundStyle(.yellow)
+                    .frame(maxWidth: .infinity)
+            }
             ForEach(goals) { goal in
                 NavigationLink {
                     GoalDayView(goal: goal, day: anchor, owner: owner)

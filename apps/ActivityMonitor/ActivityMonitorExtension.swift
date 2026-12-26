@@ -5,10 +5,12 @@ import GoalKit
 /// Receives DeviceActivity callbacks. iOS gives this extension a few MB of memory and a short run
 /// window and kills it if it goes over, so it does the minimum: records the reading in the App Group
 /// inbox (the app drains it into the store and uploads it on its next launch or background refresh)
-/// and posts the "30 minutes left" heads-up. No networking or login here.
+/// and posts the "30 minutes left" heads-up, and saves today's steps (see StepSnapshot). No networking
+/// or login here.
 final class ActivityMonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if activity == Monitoring.stepsActivity { return }
         if activity == Monitoring.eveningActivity {
             AppGroup.inbox.append([Bedtime.monitoringMarker(ownerId: MonitoringSettings.ownerId)])
             EventLog.append(.monitoring, "Evening monitoring running (9pm–3am)")
@@ -34,6 +36,9 @@ final class ActivityMonitorExtension: DeviceActivityMonitor {
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
+        // Any threshold means the phone is unlocked and in use: a chance to save today's steps.
+        defer { StepSnapshot.saveIfDue() }
+        if activity == Monitoring.stepsActivity { return }
         guard let minutes = Monitoring.minutes(from: event) else { return }
         if activity == Monitoring.eveningActivity {
             AppGroup.inbox.append([Bedtime.crossing(threshold: minutes, ownerId: MonitoringSettings.ownerId)])

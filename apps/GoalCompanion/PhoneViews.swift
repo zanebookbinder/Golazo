@@ -7,6 +7,7 @@ struct PhoneTodayView: View {
     @ObservedObject private var authorization = AuthorizationCenter.shared
     @State private var needsSelection = !Monitoring.hasSelection
     @State private var showSetup = false
+    @State private var open: GoalOpen?
 
     private var tracksScreenTime: Bool {
         model.data.goals.contains { $0.type == .screenTime && $0.active }
@@ -37,33 +38,42 @@ struct PhoneTodayView: View {
                     }
                 }
             }
-            if let celebration = model.tonightCelebration {
+            if let celebration = model.celebration {
                 Section { CelebrationBanner(celebration: celebration) }
             }
             ForEach(model.questionDays, id: \.self) { day in
                 QuestionsCard(day: day)
             }
-            if let stats = model.challengeStats() {
-                Section {
-                    NavigationLink { ChallengeDetailView() } label: { ChallengeCard(stats: stats) }
-                }
-            }
+            SideBySideToday(open: $open)
+            if model.tracksWeight {
             Section {
-                ForEach(model.data.activeGoals) { goal in
-                    NavigationLink {
-                        GoalDayView(goal: goal, day: model.today)
+                NavigationLink {
+                    WeightView()
+                } label: {
+                    LabeledContent {
+                        Text(model.weights.last.map { entry in
+                            model.weightUnit.format(entry.kilograms) + (entry.day == model.today ? "" : " (\(entry.day.start().formatted(.dateTime.month(.abbreviated).day())))")
+                        } ?? "Add")
                     } label: {
-                        GoalRowContent(goal: goal, summary: model.summary(goal, on: model.today))
-                            .padding(.vertical, 4)
+                        Label("Weight", systemImage: "scalemass")
                     }
                 }
+            }
             }
             if tracksScreenTime || model.data.goals.contains(where: { $0.type == .pickups && $0.active }) {
                 SnapshotButtons()
             }
         }
-        .navigationTitle("Today")
-        .refreshable { await model.refresh() }
+        .navigationTitle("Golazo")
+        .goalOpenDestination($open, day: model.today)
+        .refreshable {
+            await model.refresh()
+            await model.refreshPartners()
+        }
+        .task { await model.refreshPartners() }
+        .task(id: model.partner?.ownerId) {
+            if let id = model.partner?.ownerId { await follow(id) }
+        }
         .sheet(isPresented: $showSetup, onDismiss: {
             needsSelection = !Monitoring.hasSelection
             Task { await model.refresh() }
@@ -77,9 +87,26 @@ struct PhoneTodayView: View {
     }
 }
 
+extension PhoneTodayView {
+    /// Streams the partner's DaySummary changes; reconnects after drops.
+    private func follow(_ ownerId: String) async {
+        while !Task.isCancelled {
+            guard let subscription = model.subscription else { return }
+            do {
+                for try await summary in subscription.updates(ownerId: ownerId) {
+                    await model.applyPartnerUpdate(summary)
+                }
+            } catch {
+                print("Partner subscription dropped: \(error)")
+            }
+            try? await Task.sleep(for: .seconds(10))
+        }
+    }
+}
+
 struct PhoneHistoryView: View {
     @Environment(AppModel.self) private var model
-    var owner: Owner = .me
+    @State private var owner: Owner = .me
 
     @State private var monthOffset = 0
     @State private var selected: DayKey?
@@ -112,8 +139,15 @@ struct PhoneHistoryView: View {
                     LabeledContent(goal.type.title, value: "\(Streaks.current(goalId: goal.id, summaries: allSummaries, today: model.today)) days")
                 }
             }
+            if let partner = model.partner {
+                Section {
+                    Button(owner.isMe ? "Show partner history" : "Show my history") {
+                        owner = owner.isMe ? .partner(partner.ownerId) : .me
+                    }
+                }
+            }
         }
-        .navigationTitle(owner.isMe ? "History" : owner.name(model))
+        .navigationTitle(owner.isMe ? "History" : "History - Partner")
         .sheet(item: $selected) { day in
             NavigationStack {
                 List {

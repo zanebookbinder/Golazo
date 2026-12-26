@@ -57,7 +57,7 @@ struct SubmitSnapshotIntent: AppIntent {
         let summary = "\(GoalFormat.duration(minutes: Double(reading.screenTimeMinutes))), \(reading.pickups.map { "\($0) pickups" } ?? "pickups unreadable")"
         EventLog.append(.snapshot, "\(targetDay.rawValue): \(summary)")
         // Close the Snapshot screen now that it's been read, so a later snapshot never reuses it.
-        NotificationCenter.default.post(name: .snapshotSubmitted, object: nil)
+        NotificationCenter.default.post(name: .snapshotSubmitted, object: targetDay)
         // No dialog: the shortcut finishes quietly.
         return .result(value: summary)
     }
@@ -81,4 +81,6 @@ struct GoalShortcuts: AppShortcutsProvider {
 extension Notification.Name {
     /// Posted when a snapshot's numbers have been saved; the app closes the Snapshot screen.
     static let snapshotSubmitted = Notification.Name("snapshotSubmitted")
+    /// Posted when a snapshot is requested (see SnapshotRunner.request).
+    static let snapshotRequested = Notification.Name("snapshotRequested")
 }

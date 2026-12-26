@@ -8,9 +8,9 @@ struct RootView: View {
         Group {
             if model.data.preferences.onboarded {
                 TabView {
-                    Tab("Today", systemImage: "checkmark.circle") { NavigationStack { PhoneTodayView() } }
+                    Tab("Golazo", systemImage: "checkmark.circle") { NavigationStack { PhoneTodayView() } }
+                    Tab("Challenge", systemImage: "flag.checkered") { NavigationStack { PhoneChallengeView() } }
                     Tab("History", systemImage: "calendar") { NavigationStack { PhoneHistoryView() } }
-                    Tab("Partner", systemImage: "person.2") { NavigationStack { PhonePartnerView() } }
                     Tab("Settings", systemImage: "gear") { NavigationStack { SettingsView() } }
                 }
             } else {

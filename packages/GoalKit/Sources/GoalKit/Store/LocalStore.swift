@@ -73,6 +73,10 @@ public struct Preferences: Codable, Hashable, Sendable {
     public var recapAnswered: Set<DayKey> = []
     public var consentedToUpload = false
     public var onboarded = false
+    /// "lb" or "kg" for showing weight (always stored in kg). Optional so older saved data still loads.
+    public var weightUnit: String?
+    /// Shows the weight log (Today row, morning prompt). Off unless turned on in Settings.
+    public var tracksWeight: Bool?
 
     public init() {}
 }
@@ -141,7 +145,8 @@ public actor LocalStore {
 
     public func pruneOldMetrics(today: DayKey = .today()) {
         let cutoff = today.adding(days: -Self.metricRetentionDays)
-        update { $0.metrics = $0.metrics.filter { $0.value.date >= cutoff } }
+        // Weight entries are kept for the long-term chart.
+        update { $0.metrics = $0.metrics.filter { $0.value.date >= cutoff || $0.value.type == .weight } }
     }
 }
 

@@ -90,6 +90,8 @@ struct GoalEditor: View {
             Section("Daily limit") {
                 CompactStepper(value: $goal.target, range: 5...500, step: 5, text: "\(Int(goal.target))", caption: "pickups at most")
             }
+        case .weight:
+            EmptyView()
         case .overeating:
             Section {
                 Text("Answered each night in the recap.")

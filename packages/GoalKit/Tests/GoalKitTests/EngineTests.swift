@@ -21,10 +21,25 @@ struct EngineTests {
         let data = await store.data
         #expect(data.metrics.values.first?.ownerId == LocalStore.localOwnerId)
         #expect(data.pending.keys.contains { $0.hasPrefix("m#") })
-        #expect(data.goals.count == GoalType.allCases.count)
+        #expect(data.goals.count == Goal.defaults(ownerId: "x").count)
 
         // Recording the same reading again changes nothing.
         #expect(await engine.record([steps]).isEmpty)
+    }
+
+    @Test func watchStepsNeverLowerAnHour() async {
+        let (engine, store) = makeEngine()
+        await engine.ensureGoals()
+        let today = DayKey.today()
+        func steps(_ value: Double) -> Metric {
+            Metric(id: "steps:\(today.rawValue)T09", ownerId: "x", date: today, type: .steps, source: .healthKit,
+                   value: value, detail: [MetricKind.key: MetricKind.hourlySteps, "hour": "9"])
+        }
+        await engine.record([steps(900)]) // iPhone: phone + Watch steps
+        await engine.record([steps(600)]) // Watch: only its own
+        #expect(await store.data.metrics.values.first { $0.type == .steps }?.value == 900)
+        await engine.record([steps(1_100)]) // more steps later that hour
+        #expect(await store.data.metrics.values.first { $0.type == .steps }?.value == 1_100)
     }
 
     @Test func storePersistsAndAdoptsOwner() async {

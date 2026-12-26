@@ -2,15 +2,10 @@ import GoalKit
 import SwiftUI
 
 extension AppModel {
-    /// Days with recap questions to show on Today: yesterday if anything's unanswered (including last
-    /// night's phone-before-bed when it couldn't be measured), and today once it's recap time (before that, over-eating is always unanswered, so asking would be noise).
+    /// Days with recap questions to show: yesterday, if anything's unanswered. Questions are asked
+    /// the morning after, never the same night.
     var questionDays: [DayKey] {
-        var days: [DayKey] = []
-        if !questions(for: yesterday).isEmpty { days.append(yesterday) }
-        let minutesNow = Calendar.current.dateComponents([.hour, .minute], from: .now)
-        let now = (minutesNow.hour ?? 0) * 60 + (minutesNow.minute ?? 0)
-        if now >= data.preferences.recapMinutes, !questions(for: today).isEmpty { days.append(today) }
-        return days
+        questions(for: yesterday).isEmpty ? [] : [yesterday]
     }
 
     func questions(for day: DayKey) -> [GoalType] {
@@ -19,7 +14,7 @@ extension AppModel {
     }
 }
 
-/// The nightly questions for one day, as sections at the top of Today. Answering one records it
+/// The morning-after questions for one day, as sections at the top of the Golazo page. Answering one records it
 /// (as a manual result, the same as correcting the goal's page) and the question goes away.
 struct QuestionsCard: View {
     @Environment(AppModel.self) private var model
@@ -35,7 +30,7 @@ struct QuestionsCard: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } header: {
-                Text("\(day == model.today ? "Tonight" : "Yesterday"): \(question(for: type))")
+                Text("Yesterday: \(question(for: type))")
                     .lineLimit(2)
             }
         }
@@ -66,19 +61,14 @@ struct QuestionsCard: View {
 }
 
 extension AppModel {
-    var isRecapTime: Bool {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: .now)
-        return (c.hour ?? 0) * 60 + (c.minute ?? 0) >= data.preferences.recapMinutes
-    }
-
-    /// Tonight's cheer, once it's recap time.
-    var tonightCelebration: Celebration? {
-        guard isRecapTime else { return nil }
-        return Celebrations.best(for: today, goals: data.activeGoals) { goal, day in data.summary(goalId: goal.id, day: day) }
+    /// Yesterday's cheer, once every goal is confirmed completed (e.g. after the morning snapshot and
+    /// the over-eating answer).
+    var celebration: Celebration? {
+        Celebrations.best(for: yesterday, goals: data.activeGoals) { goal, day in data.summary(goalId: goal.id, day: day) }
     }
 }
 
-/// "GOOOOOL!" or "Hat trick!" at the top of Today during the recap.
+/// "GOOOOOL!" or "Hat trick!" at the top of the Golazo page, the day after a perfect day.
 struct CelebrationBanner: View {
     var celebration: Celebration
 

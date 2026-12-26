@@ -165,14 +165,14 @@ enum WeekdaySymbols {
 }
 
 /// True when every goal that applied on `day` was completed (and at least one applied).
-private func isPerfect(_ goals: [Goal], _ day: DayKey, _ summary: (Goal, DayKey) -> DaySummary?) -> Bool {
+func isPerfect(_ goals: [Goal], _ day: DayKey, _ summary: (Goal, DayKey) -> DaySummary?) -> Bool {
     let statuses = goals.compactMap { summary($0, day)?.status }.filter { $0 != .off }
     return !statuses.isEmpty && statuses.count == goals.filter { summary($0, day)?.status != .off }.count
         && statuses.allSatisfy { $0 == .hit }
 }
 
 /// A 7 × goals grid for one week: a row per goal (labeled with its icon in its color), a column per
-/// day. Today's column letter is highlighted and a star marks perfect days.
+/// day. Today's column letter is highlighted and a star under it marks perfect days.
 struct WeekGrid: View {
     var goals: [Goal]
     var days: [DayKey]
@@ -199,14 +199,6 @@ struct WeekGrid: View {
                     .disabled(onSelect == nil || day > .today())
                 }
             }
-            ForEach(goals) { goal in
-                GridRow {
-                    Image(systemName: goal.type.symbol).font(.caption2).foregroundStyle(.secondary)
-                    ForEach(days, id: \.self) { day in
-                        StatusDot(status: day > .today() ? nil : summary(goal, day)?.status, size: dotSize)
-                    }
-                }
-            }
             GridRow {
                 Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 ForEach(days, id: \.self) { day in
@@ -215,6 +207,14 @@ struct WeekGrid: View {
                         .foregroundStyle(.yellow)
                         .opacity(day <= .today() && isPerfect(goals, day, summary) ? 1 : 0)
                         .accessibilityHidden(true)
+                }
+            }
+            ForEach(goals) { goal in
+                GridRow {
+                    Image(systemName: goal.type.symbol).font(.caption2).foregroundStyle(.secondary)
+                    ForEach(days, id: \.self) { day in
+                        StatusDot(status: day > .today() ? nil : summary(goal, day)?.status, size: dotSize)
+                    }
                 }
             }
         }

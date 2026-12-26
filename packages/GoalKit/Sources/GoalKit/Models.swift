@@ -2,6 +2,8 @@ import Foundation
 
 public enum GoalType: String, Codable, CaseIterable, Sendable, Identifiable {
     case steps, workout, screenTime, pickups, overeating, wakeup, phoneBeforeBed
+    /// Not a goal: the daily weight log (see `Weight`). Never has a Goal or a DaySummary.
+    case weight
 
     public var id: String { rawValue }
 
@@ -14,6 +16,7 @@ public enum GoalType: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overeating: "Over-eating"
         case .wakeup: "Wake up"
         case .phoneBeforeBed: "Phone before bed"
+        case .weight: "Weight"
         }
     }
 
@@ -26,13 +29,14 @@ public enum GoalType: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overeating: "fork.knife"
         case .wakeup: "alarm"
         case .phoneBeforeBed: "iphone.slash"
+        case .weight: "scalemass"
         }
     }
 
     public var direction: GoalDirection {
         switch self {
         case .steps, .workout: .atLeast
-        case .screenTime, .pickups, .overeating, .wakeup, .phoneBeforeBed: .atMost
+        case .screenTime, .pickups, .overeating, .wakeup, .phoneBeforeBed, .weight: .atMost
         }
     }
 
@@ -44,6 +48,7 @@ public enum GoalType: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overeating: ""
         case .wakeup: "time"
         case .phoneBeforeBed: "min"
+        case .weight: "kg"
         }
     }
 }

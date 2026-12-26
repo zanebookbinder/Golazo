@@ -68,7 +68,14 @@ final class AppModel {
     /// Pulls in HealthKit and inbox readings, syncs yesterday and today with the server, and re-evaluates.
     /// Requests made while a refresh is running (e.g. right after Health access is granted) run once
     /// it finishes, rather than being dropped.
+    /// Runs detached from the caller's task, so a view's `.task` going away (the Watch screen
+    /// sleeping, swiping pages) can't cancel the uploads halfway: callers can stop waiting, but the
+    /// sync finishes.
     func refresh() async {
+        await Task { await self.performRefresh() }.value
+    }
+
+    private func performRefresh() async {
         guard !isRefreshing else {
             refreshRequested = true
             return
@@ -87,11 +94,48 @@ final class AppModel {
             await collectHealth(days: [yesterday, today])
             do {
                 try await engine.sync(days: [yesterday, today])
+                let pending = await store.data.pending
+                if !isSignedIn {
+                    lastSyncError = "Not signed in, so nothing is uploaded"
+                } else if pending.isEmpty {
+                    lastSyncedAt = .now
+                    AppGroup.defaults.set(Date.now.timeIntervalSince1970, forKey: Self.lastSyncedKey)
+                    lastSyncError = nil
+                } else {
+                    lastSyncError = "\(pending.count) changes couldn't be uploaded yet"
+                }
             } catch {
+                lastSyncError = error.localizedDescription
                 report(error)
             }
             await reload()
         } while refreshRequested
+    }
+
+    private static let lastSyncedKey = "lastSyncedAt"
+
+    /// Why the last sync attempt didn't finish, if it didn't (shown on the Golazo page and in Settings).
+    private(set) var lastSyncError: String?
+
+    /// When this device last finished sending everything and pulling the latest.
+    private(set) var lastSyncedAt: Date? = {
+        let t = AppGroup.defaults.double(forKey: AppModel.lastSyncedKey)
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }()
+
+    /// Called when the app leaves the screen: keeps it running long enough to collect Health (still
+    /// readable, since you were just using the device) and upload, even if you close it right away.
+    nonisolated static func finishUploads() {
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Upload today's numbers") { expired in
+            guard !expired else { return }
+            let done = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                while AppModel.shared.isRefreshing { try? await Task.sleep(for: .milliseconds(200)) }
+                await AppModel.shared.refresh()
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 25)
+        }
     }
 
     func collectHealth(days: [DayKey]) async {
@@ -203,6 +247,38 @@ final class AppModel {
         await record([metric])
     }
 
+    // MARK: Weight
+
+    var tracksWeight: Bool { data.preferences.tracksWeight ?? false }
+
+    func setTracksWeight(_ on: Bool) async {
+        await updatePreferences { $0.tracksWeight = on }
+    }
+
+    var weightUnit: Weight.Unit {
+        if let raw = data.preferences.weightUnit, let unit = Weight.Unit(rawValue: raw) { return unit }
+        return Locale.current.measurementSystem == .us ? .lb : .kg
+    }
+
+    func setWeightUnit(_ unit: Weight.Unit) async {
+        await updatePreferences { $0.weightUnit = unit.rawValue }
+    }
+
+    /// Every day's weight in kg, oldest first.
+    var weights: [(day: DayKey, kilograms: Double)] { Weight.entries(data.metrics.values) }
+
+    func weight(on day: DayKey) -> Double? {
+        weights.last { $0.day == day }?.kilograms
+    }
+
+    func setWeight(kilograms: Double, on day: DayKey) async {
+        await record([Weight.entry(kilograms, on: day, ownerId: data.ownerId)])
+    }
+
+    func removeWeight(on day: DayKey) async {
+        await record([Weight.removal(on: day, ownerId: data.ownerId)])
+    }
+
     // MARK: Challenge
 
     func setChallenge(_ challenge: Challenge) async {
@@ -269,6 +345,7 @@ final class AppModel {
             let name = session.email?.components(separatedBy: "@").first?.capitalized ?? "Me"
             await setDisplayName(name)
         }
+        await registerPushTokenIfSignedIn()
         await refresh()
     }
 
@@ -289,6 +366,30 @@ final class AppModel {
         await reload()
     }
 
+    // MARK: Push
+
+    /// This device's APNs token, registered with the backend whenever you're signed in.
+    private var pushToken: String?
+
+    func registerPushToken(_ token: Data) async {
+        pushToken = token.map { String(format: "%02x", $0) }.joined()
+        await registerPushTokenIfSignedIn()
+    }
+
+    private func registerPushTokenIfSignedIn() async {
+        guard let api, let pushToken, let userId = session?.userId, let bundleId = Bundle.main.bundleIdentifier else { return }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        do {
+            try await api.registerDevice(ownerId: userId, token: pushToken, bundleId: bundleId, environment: environment)
+        } catch {
+            print("Couldn't register for wake-up pushes: \(error)")
+        }
+    }
+
     // MARK: Partners
 
     func createInvite() async -> Invite? {
@@ -301,10 +402,33 @@ final class AppModel {
         }
     }
 
+    /// Your name as shown next to your partner's.
+    var myName: String {
+        let name = data.profile?.displayName ?? ""
+        return name.isEmpty ? "Me" : DisplayName.friendly(name)
+    }
+
+    /// The one partner whose data you see: the most recently added share, if there are several.
+    var partner: PartnerData? {
+        let me = data.ownerId
+        let newest = shares.filter { $0.viewerId == me }.max { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        if let newest, let partner = data.partners[newest.ownerId] { return partner }
+        return data.partners.values.sorted { $0.name < $1.name }.first
+    }
+
+    /// Accepting a new partner's code replaces the partner you were seeing (one partner at a time).
     func acceptInvite(code: String) async -> Bool {
         guard let api else { return false }
         do {
+            let me = data.ownerId
+            let before = Set(try await api.shares().filter { $0.viewerId == me }.map(\.ownerId))
             _ = try await api.acceptInvite(code: code, viewerName: data.profile?.displayName ?? "Partner")
+            let viewing = try await api.shares().filter { $0.viewerId == me }
+            if viewing.contains(where: { !before.contains($0.ownerId) }) {
+                for old in viewing where before.contains(old.ownerId) {
+                    try? await api.delete(old)
+                }
+            }
             await refreshPartners()
             return true
         } catch {
@@ -314,6 +438,10 @@ final class AppModel {
     }
 
     func refreshPartners() async {
+        await Task { await self.performRefreshPartners() }.value
+    }
+
+    private func performRefreshPartners() async {
         guard let api else { return }
         do {
             try await engine.refreshPartners()
@@ -342,7 +470,14 @@ final class AppModel {
     // MARK: Devices
 
     /// Settings and sign-in arriving from the other device.
-    func applyRemote(session remoteSession: AuthSession?, goals: [Goal], recapMinutes: Int?, challenge: Challenge? = nil) async {
+    func applyRemote(session remoteSession: AuthSession?, goals: [Goal], recapMinutes: Int?, challenge: Challenge? = nil,
+                     tracksWeight: Bool? = nil, weightUnit: String? = nil) async {
+        if let tracksWeight, tracksWeight != data.preferences.tracksWeight {
+            await updatePreferences { $0.tracksWeight = tracksWeight }
+        }
+        if let weightUnit, weightUnit != data.preferences.weightUnit {
+            await updatePreferences { $0.weightUnit = weightUnit }
+        }
         if let challenge, challenge.updatedAt > (data.challenge?.updatedAt ?? .distantPast) {
             await store.update { $0.challenge = challenge }
         }

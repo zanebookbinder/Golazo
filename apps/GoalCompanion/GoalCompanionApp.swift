@@ -12,6 +12,7 @@ struct GoalCompanionApp: App {
     @State private var model = AppModel.shared
     @State private var snapshotDay: SnapshotDay?
     @State private var snapshotOutcome: SnapshotOutcome?
+    @State private var askMorningWeight = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -20,6 +21,7 @@ struct GoalCompanionApp: App {
         model.onChange.append { data in
             DeviceLink.shared.push(data, session: AppModel.shared.session)
             ScreenTimeMonitor.sync(with: data)
+            MorningFinalizeReminders.update(data)
         }
         model.onScreenTimeReadings = { DeviceLink.shared.send($0) }
     }
@@ -35,10 +37,24 @@ struct GoalCompanionApp: App {
                         SnapshotScreen(day: day).id(day)
                     }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .snapshotSubmitted)) { _ in
+                .onReceive(NotificationCenter.default.publisher(for: .snapshotSubmitted)) { note in
                     snapshotDay = nil
+                    SnapshotRunner.showing = nil
+                    // After finalizing yesterday, offer to log this morning's weight (once).
+                    if model.tracksWeight, (note.object as? DayKey) == model.yesterday, model.weight(on: model.today) == nil {
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(600)) // let the Snapshot screen close
+                            askMorningWeight = true
+                        }
+                    }
+                }
+                .sheet(isPresented: $askMorningWeight) {
+                    WeightEntrySheet(day: model.today, isMorningPrompt: true).environment(model)
                 }
                 .onOpenURL(perform: handle)
+                .onReceive(NotificationCenter.default.publisher(for: .snapshotRequested)) { _ in
+                    if let day = SnapshotRunner.takeRequest() { show(day, run: true) }
+                }
                 .alert(snapshotOutcome?.succeeded == true ? "Snapshot saved" : "Snapshot didn't work",
                        isPresented: Binding(get: { snapshotOutcome != nil }, set: { if !$0 { snapshotOutcome = nil } }),
                        presenting: snapshotOutcome) { _ in
@@ -48,7 +64,14 @@ struct GoalCompanionApp: App {
                 }
         }
         .onChange(of: scenePhase) {
+            if scenePhase == .background {
+                AppModel.finishUploads()
+                return
+            }
             guard scenePhase == .active else { return }
+            if let day = SnapshotRunner.takeRequest() {
+                show(day, run: true)
+            }
             Task {
                 await model.start()
                 await model.refresh()
@@ -69,21 +92,67 @@ struct GoalCompanionApp: App {
         }
     }
 
+    /// Shows the Snapshot screen once the app is active (the report doesn't draw into a screen
+    /// presented earlier), and for `run` starts the shortcut 2 seconds later, so it screenshots a
+    /// finished screen. Polls the live app state rather than waiting for a scene-phase change, which
+    /// on a cold start can fire before the request arrives.
+    private func show(_ day: SnapshotDay, run: Bool) {
+        Task { @MainActor in
+            for _ in 0..<100 where UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard UIApplication.shared.applicationState == .active else {
+                EventLog.append(.error, "App never became active; Snapshot screen not shown")
+                ScreenTimeMonitor.writeDebugLog()
+                return
+            }
+            snapshotDay = day
+            SnapshotRunner.showing = day
+            EventLog.append(.info, "Showing the Snapshot screen (\(day.rawValue))\(run ? ", shortcut in 2s" : "")")
+            ScreenTimeMonitor.writeDebugLog()
+            guard run else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard SnapshotRunner.showing == day else {
+                EventLog.append(.info, "Snapshot screen closed before the shortcut started")
+                return
+            }
+            SnapshotRunner.run(day)
+        }
+    }
+
     private func handle(_ url: URL) {
+        defer { ScreenTimeMonitor.writeDebugLog() }
         switch SnapshotLink(url: url) {
         case .show(let day):
-            snapshotDay = day
+            // The shortcut's first step. When the app started the run, the screen is already up.
+            EventLog.append(.info, "Shortcut opened the Snapshot screen")
+            if let finished = SnapshotRunner.finishedAt, finished.timeIntervalSinceNow > -3 {
+                EventLog.append(.info, "Ignored: the shortcut had already finished")
+            } else if SnapshotRunner.showing != day {
+                show(day, run: false)
+            }
         case .run(let day):
-            SnapshotRunner.run(day)
+            show(day, run: true)
         case .finished:
+            EventLog.append(.info, "Shortcut finished")
+            SnapshotRunner.finishedAt = .now
             snapshotDay = nil
+            SnapshotRunner.showing = nil
             Task {
                 await model.refresh()
-                // Only speak up if the reading was rejected; success is shown on Today.
-                if let outcome = SnapshotRunner.latestOutcome(), !outcome.succeeded { snapshotOutcome = outcome }
+                // Only speak up if the reading was rejected or never arrived; success is shown on Golazo.
+                if let outcome = SnapshotRunner.latestOutcome() {
+                    if !outcome.succeeded { snapshotOutcome = outcome }
+                } else {
+                    EventLog.append(.snapshotRejected, "Shortcut finished without reading the Snapshot screen")
+                    snapshotOutcome = SnapshotOutcome(succeeded: false, message: "The Snapshot screen didn't load before the shortcut gave up. Try again.")
+                }
             }
         case .failed(let message):
+            EventLog.append(.info, "Shortcut failed: \(message)")
+            SnapshotRunner.finishedAt = .now
             snapshotDay = nil
+            SnapshotRunner.showing = nil
             let hint = message.localizedCaseInsensitiveContains("find") || message.localizedCaseInsensitiveContains("exist")
                 ? " Install the Snapshot shortcuts from Settings → Screen Time first." : ""
             snapshotOutcome = SnapshotRunner.latestOutcome() ?? SnapshotOutcome(succeeded: false, message: message + hint)
@@ -95,7 +164,7 @@ struct GoalCompanionApp: App {
     /// Retries uploads the monitor extension couldn't finish and keeps the Watch's data fresh.
     nonisolated static func scheduleRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskId)
-        request.earliestBeginDate = .now.addingTimeInterval(30 * 60)
+        request.earliestBeginDate = .now.addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
 }
@@ -103,6 +172,13 @@ struct GoalCompanionApp: App {
 /// Keeps DeviceActivity monitoring in step with the screen time goal and watches for lost access.
 enum ScreenTimeMonitor {
     private static let alertedKey = "screenTimeAlertDay"
+
+    /// Refreshes the debug copy of the log (no-op in release builds).
+    @MainActor static func writeDebugLog() {
+        #if DEBUG
+        writeDebugSnapshot()
+        #endif
+    }
 
     #if DEBUG
     /// The Screen Time log and monitoring state, copied into the app's own container where
@@ -171,6 +247,13 @@ enum ScreenTimeMonitor {
                 }
             }
             syncEvening(with: AppModel.shared.data)
+            if Monitoring.hasSelection, !Monitoring.isStepsPulseActive {
+                do {
+                    try Monitoring.startStepsPulse()
+                } catch {
+                    EventLog.append(.error, "Couldn't start step snapshots: \(error.localizedDescription)")
+                }
+            }
             if Monitoring.isActive && Monitoring.hasSelection {
                 let marker = Monitoring.monitoringMarker(ownerId: AppModel.shared.data.ownerId)
                 Task { await AppModel.shared.record([marker]) }

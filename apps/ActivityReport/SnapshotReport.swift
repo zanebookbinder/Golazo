@@ -20,8 +20,9 @@ struct SnapshotReport: DeviceActivityReportScene {
             for await segment in deviceData.activitySegments {
                 total += segment.totalActivityDuration
                 day = day ?? segment.dateInterval.start
-                // Spike question: per-app pickups count pickups that opened an app, so this sum may
-                // run lower than the Settings > Screen Time total. Compare the two during Phase 0.
+                // Settings > Screen Time's pickups = pickups that opened an app (summed per app) plus
+                // the ones that didn't (a glance at the lock screen or a notification).
+                pickups += segment.totalPickupsWithoutApplicationActivity
                 for await category in segment.categories {
                     for await app in category.applications {
                         pickups += app.numberOfPickups

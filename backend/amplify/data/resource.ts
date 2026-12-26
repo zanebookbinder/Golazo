@@ -70,6 +70,18 @@ const schema = a.schema({
     .identifier(['ownerId', 'sk'])
     .authorization((allow) => [allow.ownerDefinedIn('ownerId').identityClaim('sub')]),
 
+  /** A phone or Watch to wake with a silent push (see wake-devices). id = the APNs device token. */
+  Device: a
+    .model({
+      ownerId: a.string().required(),
+      id: a.string().required(),
+      bundleId: a.string().required(),
+      /** "production" (TestFlight, App Store) or "sandbox" (builds installed from Xcode). */
+      environment: a.string().required(),
+    })
+    .identifier(['ownerId', 'id'])
+    .authorization((allow) => [allow.ownerDefinedIn('ownerId').identityClaim('sub')]),
+
   /** Lets viewerId read ownerId's records. Created only by acceptInvite. */
   Share: a
     .model({
@@ -157,6 +169,18 @@ const schema = a.schema({
     .returns(a.ref('DaySummary'))
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.custom({ dataSource: a.ref('DaySummary'), entry: './resolvers/putOwned.js' })),
+
+  registerDevice: a
+    .mutation()
+    .arguments({
+      ownerId: a.string().required(),
+      id: a.string().required(),
+      bundleId: a.string().required(),
+      environment: a.string().required(),
+    })
+    .returns(a.ref('Device'))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.custom({ dataSource: a.ref('Device'), entry: './resolvers/putOwned.js' })),
 
   // MARK: Reads (owner or shared viewer)
 

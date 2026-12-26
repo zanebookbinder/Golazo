@@ -80,6 +80,10 @@ public actor GoalEngine {
                 metric.ownerId = data.ownerId
                 let key = metric.sortKey
                 if let existing = data.metrics[key], existing.value == metric.value, existing.detail == metric.detail { continue }
+                // The iPhone and Watch both write each hour's steps under the same id. The Watch only
+                // sees the steps it counted itself, so a lower count never replaces a higher one.
+                if metric.detail?[MetricKind.key] == MetricKind.hourlySteps, metric.source == .healthKit,
+                   let existing = data.metrics[key], existing.value > metric.value { continue }
                 data.metrics[key] = metric
                 data.enqueue(.metric(metric))
                 days.insert(metric.date)
@@ -152,6 +156,13 @@ public actor GoalEngine {
         let remoteSummaries = try await api.summaries(ownerId: ownerId, from: first, through: last)
         await store.update { data in
             for metric in remoteMetrics where data.pending["m#\(metric.sortKey)"] == nil {
+                // The other device may have uploaded fewer steps for an hour (the Watch only counts its
+                // own); keep the higher count and send it back up.
+                if metric.detail?[MetricKind.key] == MetricKind.hourlySteps,
+                   let local = data.metrics[metric.sortKey], local.value > metric.value {
+                    data.enqueue(.metric(local))
+                    continue
+                }
                 data.metrics[metric.sortKey] = metric
             }
             for summary in remoteSummaries where summary.goalId == Goal.canonicalId(summary.goalType) && data.pending["s#\(summary.sortKey)"] == nil {
@@ -186,7 +197,7 @@ public actor GoalEngine {
         let today = DayKey.today(calendar: calendar)
         var partners: [String: PartnerData] = [:]
         for share in shares {
-            var partner = PartnerData(ownerId: share.ownerId, name: share.ownerName ?? "Partner")
+            var partner = PartnerData(ownerId: share.ownerId, name: DisplayName.friendly(share.ownerName ?? "Partner"))
             // One goal per type: the canonical one, or for a partner still on an old build, their newest copy.
             let allGoals = try await api.goals(ownerId: share.ownerId)
             partner.goals = GoalType.allCases.compactMap { type in

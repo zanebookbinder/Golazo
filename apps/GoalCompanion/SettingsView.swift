@@ -12,20 +12,21 @@ struct SettingsView: View {
                 GoalList()
             }
 
-            Section("Challenge") {
-                NavigationLink {
-                    ChallengeEditor()
-                } label: {
-                    if let challenge = model.data.activeChallenge {
-                        LabeledContent(challenge.name, value: "\(challenge.start.start().formatted(.dateTime.month(.abbreviated).day())) – \(challenge.end.start().formatted(.dateTime.month(.abbreviated).day()))")
-                    } else {
-                        Label("Start a challenge", systemImage: "flag.checkered")
+            Section {
+                Toggle("Track weight", isOn: Binding(get: { model.tracksWeight }, set: { on in Task { await model.setTracksWeight(on) } }))
+                if model.tracksWeight {
+                    Picker("Unit", selection: Binding(get: { model.weightUnit }, set: { u in Task { await model.setWeightUnit(u) } })) {
+                        ForEach(Weight.Unit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                 }
+            } header: {
+                Text("Weight")
+            } footer: {
+                Text("Adds a Weight row to Today and asks for a morning weight after finalizing yesterday.")
             }
 
-            Section("Recap") {
-                DatePicker("Nightly recap", selection: recapTime, displayedComponents: .hourAndMinute)
+            Section("Sync") {
+                SyncStatusRows()
             }
 
             Section("Health") {
@@ -49,7 +50,11 @@ struct SettingsView: View {
 
             Section("Sharing") {
                 if model.isSignedIn {
-                    NavigationLink("Manage sharing") { SharingView() }
+                    NavigationLink {
+                        SharingView()
+                    } label: {
+                        LabeledContent("Partner", value: model.partner?.name ?? "None")
+                    }
                 } else {
                     Text("Sign in to share with a partner.").foregroundStyle(.secondary)
                 }
@@ -69,16 +74,6 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .onAppear { displayName = model.data.profile?.displayName ?? "" }
-    }
-
-    private var recapTime: Binding<Date> {
-        Binding(
-            get: { Calendar.current.date(byAdding: .minute, value: model.data.preferences.recapMinutes, to: Calendar.current.startOfDay(for: .now))! },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                Task { await model.setRecapMinutes(c.hour! * 60 + c.minute!) }
-            }
-        )
     }
 }
 
@@ -119,14 +114,14 @@ struct SharingView: View {
             Section("Can see your data") {
                 if viewers.isEmpty { Text("No one").foregroundStyle(.secondary) }
                 ForEach(viewers) { share in
-                    Text(share.viewerName ?? "Partner")
+                    Text(DisplayName.friendly(share.viewerName ?? "Partner"))
                         .swipeActions { Button("Remove", role: .destructive) { Task { await model.remove(share) } } }
                 }
             }
-            Section("You can see") {
+            Section("Your partner") {
                 if viewing.isEmpty { Text("No one").foregroundStyle(.secondary) }
                 ForEach(viewing) { share in
-                    Text(share.ownerName ?? "Partner")
+                    Text(DisplayName.friendly(share.ownerName ?? "Partner"))
                         .swipeActions { Button("Stop", role: .destructive) { Task { await model.remove(share) } } }
                 }
             }

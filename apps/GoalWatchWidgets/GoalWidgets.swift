@@ -54,10 +54,10 @@ struct GoalProvider: TimelineProvider {
         let goals = data.activeGoals
         let summaries = goals.compactMap { data.summary(goalId: $0.id, day: day) }
 
-        // Smart Stack: most relevant from 30 minutes before the recap to an hour after.
-        let recapStart = Calendar.current.date(byAdding: .minute, value: data.preferences.recapMinutes - 30, to: day.start())!
-        let isRecapTime = date >= recapStart && date < recapStart.addingTimeInterval(90 * 60) 
-            && !GoalEvaluator.questions(for: data.summaries(for: day)).isEmpty
+        // Smart Stack: most relevant in the morning while yesterday still has unanswered questions.
+        let hour = Calendar.current.component(.hour, from: date)
+        let isRecapTime = (6..<12).contains(hour)
+            && !GoalEvaluator.questions(for: data.summaries(for: day.adding(days: -1))).isEmpty
         return GoalEntry(date: date, goals: goals, summaries: summaries, isRecapTime: isRecapTime,
                          relevance: TimelineEntryRelevance(score: isRecapTime ? 100 : 10))
     }
@@ -94,9 +94,9 @@ struct GoalWidgetView: View {
     private var rectangular: some View {
         if entry.isRecapTime {
             VStack(alignment: .leading, spacing: 2) {
-                Label("Recap", systemImage: "moon.stars").font(.headline)
-                Text("\(entry.hits) of \(entry.applicable.count) completed")
-                Text("Tap to review your day").font(.caption2).foregroundStyle(.secondary)
+                Label("Yesterday", systemImage: "sunrise").font(.headline)
+                Text("Did you over-eat?")
+                Text("Tap to answer").font(.caption2).foregroundStyle(.secondary)
             }
             .widgetURL(URL(string: "goaltracker://recap"))
         } else if let next = entry.nextClosest {
@@ -218,7 +218,7 @@ struct AllGoalsWidgetView: View {
             return value.map { "\(Int($0))" } ?? statusMark(summary)
         case .wakeup:
             return value.map { GoalFormat.clock(minutesAfterMidnight: $0).replacingOccurrences(of: " AM", with: "").replacingOccurrences(of: " PM", with: "") } ?? statusMark(summary)
-        case .overeating, .phoneBeforeBed:
+        case .overeating, .phoneBeforeBed, .weight:
             return statusMark(summary)
         }
     }

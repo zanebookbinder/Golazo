@@ -54,11 +54,26 @@ struct ChallengeDetailView: View {
                         GoalChallengeRow(stats: goalStats)
                     }
                 }
+                let weights = model.weights.filter { $0.day >= stats.challenge.start && $0.day <= stats.challenge.end }
+                if model.tracksWeight, let first = weights.first, let last = weights.last, weights.count >= 2 {
+                    Section("Weight") {
+                        LabeledContent("Start", value: model.weightUnit.format(first.kilograms))
+                        LabeledContent("Latest", value: model.weightUnit.format(last.kilograms))
+                        let change = model.weightUnit.display(last.kilograms) - model.weightUnit.display(first.kilograms)
+                        LabeledContent("Change", value: String(format: "%+.1f %@", change, model.weightUnit.rawValue))
+                    }
+                }
             } else {
-                Text("No challenge. Start one in Settings on your iPhone.").foregroundStyle(.secondary)
+                #if os(watchOS)
+                Text("No challenge. Start one on your iPhone's Challenge page.").foregroundStyle(.secondary)
+                #else
+                Text("No challenge. Tap Start to set one up.").foregroundStyle(.secondary)
+                #endif
             }
         }
-        .navigationTitle("Challenge")
+        #if os(iOS)
+        .navigationTitle("Challenge") // on the Watch it's a page, titled by the page view
+        #endif
         .task { await model.loadChallengeHistory() }
     }
 

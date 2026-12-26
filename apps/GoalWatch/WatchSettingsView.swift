@@ -24,8 +24,12 @@ struct WatchSettingsView: View {
                 }
             }
 
-            Section("Recap") {
-                DatePicker("Time", selection: recapTime, displayedComponents: .hourAndMinute)
+            Section("Weight") {
+                Toggle("Track weight", isOn: Binding(get: { model.tracksWeight }, set: { on in Task { await model.setTracksWeight(on) } }))
+            }
+
+            Section("Sync") {
+                SyncStatusRows()
             }
 
             Section {
@@ -34,6 +38,14 @@ struct WatchSettingsView: View {
 
             Section("Sharing") {
                 if model.isSignedIn {
+                    if let partner = model.partner {
+                        LabeledContent("Partner", value: partner.name)
+                        if let share = model.shares.first(where: { $0.ownerId == partner.ownerId && $0.viewerId == model.data.ownerId }) {
+                            Button("Stop seeing \(partner.name)", role: .destructive) {
+                                Task { await model.remove(share) }
+                            }
+                        }
+                    }
                     if let invite {
                         VStack(alignment: .leading) {
                             Text(invite.code).font(.title2.monospaced().bold())
@@ -51,15 +63,5 @@ struct WatchSettingsView: View {
                 }
             }
         }
-    }
-
-    private var recapTime: Binding<Date> {
-        Binding(
-            get: { Calendar.current.date(byAdding: .minute, value: model.data.preferences.recapMinutes, to: Calendar.current.startOfDay(for: .now))! },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                Task { await model.setRecapMinutes(c.hour! * 60 + c.minute!) }
-            }
-        )
     }
 }

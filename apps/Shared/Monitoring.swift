@@ -47,6 +47,38 @@ enum Monitoring {
         DeviceActivityCenter().activities.contains(activity)
     }
 
+    // MARK: Step snapshots
+
+    /// Thresholds every 10 minutes of phone use. They don't measure anything: each one gives the
+    /// extension a moment while the phone is unlocked (when Health can be read) to save today's steps
+    /// to the inbox, which the next background wake-up uploads even if the phone is locked by then.
+    static let stepsActivity = DeviceActivityName("steps-pulse")
+    static let stepsPulseMinutes = 10
+
+    static func startStepsPulse() throws {
+        let selection = MonitoringSettings.selection
+        var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+        for minutes in stride(from: stepsPulseMinutes, through: 16 * 60, by: stepsPulseMinutes) {
+            events[DeviceActivityEvent.Name("p\(minutes)")] = DeviceActivityEvent(
+                applications: selection.applicationTokens,
+                categories: selection.categoryTokens,
+                webDomains: selection.webDomainTokens,
+                threshold: DateComponents(hour: minutes / 60, minute: minutes % 60),
+                // Only use from now on, so registering mid-day doesn't fire a burst of past thresholds.
+                includesPastActivity: false
+            )
+        }
+        let schedule = DeviceActivitySchedule(intervalStart: DateComponents(hour: 0, minute: 0),
+                                              intervalEnd: DateComponents(hour: 23, minute: 59), repeats: true)
+        let center = DeviceActivityCenter()
+        center.stopMonitoring([stepsActivity])
+        try center.startMonitoring(stepsActivity, during: schedule, events: events)
+    }
+
+    static var isStepsPulseActive: Bool {
+        DeviceActivityCenter().activities.contains(stepsActivity)
+    }
+
     // MARK: Evening (phone before bed)
 
     /// A second schedule, 9pm–3am, with a threshold every 2 minutes of use. Each crossing is stored

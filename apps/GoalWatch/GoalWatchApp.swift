@@ -9,25 +9,27 @@ struct GoalWatchApp: App {
     @WKApplicationDelegateAdaptor private var delegate: WatchAppDelegate
     @State private var path = NavigationPath()
     @State private var page: WatchPage = .today
+    @State private var historyOwner: Owner = .me
 
     var body: some Scene {
         WindowGroup {
             NavigationStack(path: $path) {
-                // Swipe between pages: Today › History › Partner › Settings.
+                // Swipe between pages: Golazo › Challenge › History › Settings.
                 TabView(selection: $page) {
-                    TodayView().tag(WatchPage.today)
-                    HistoryView().tag(WatchPage.history)
-                    PartnerListView(isVisible: page == .partner).tag(WatchPage.partner)
+                    TodayView(isVisible: page == .today).tag(WatchPage.today)
+                    ChallengeDetailView().tag(WatchPage.challenge)
+                    HistoryView(owner: $historyOwner).tag(WatchPage.history)
                     WatchSettingsView().tag(WatchPage.settings)
                 }
                 .tabViewStyle(.page)
                 // The page name sits top-left, on the clock's row, leaving the rest of the screen for content.
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Text(page.title)
+                        Text(page == .history && !historyOwner.isMe ? "History - Partner" : page.title)
                             .font(.headline)
                             .foregroundStyle(Color.accentColor)
-                            .fixedSize()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 .navigationDestination(for: WatchRoute.self) { $0.destination }
@@ -77,14 +79,14 @@ extension GoalWatchApp {
 }
 
 enum WatchPage: Hashable {
-    case settings, partner, today, history
+    case today, challenge, history, settings
 
     var title: String {
         switch self {
-        case .settings: "Settings"
-        case .partner: "Partner"
-        case .today: "Today"
+        case .today: "Golazo"
+        case .challenge: "Challenge"
         case .history: "History"
+        case .settings: "Settings"
         }
     }
 }
@@ -105,7 +107,10 @@ extension Notification.Name {
 }
 
 final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
-    private let refreshInterval: TimeInterval = 30 * 60
+    /// The Watch reads Health whenever it's on your wrist (the iPhone can't while locked), so it's the
+    /// main uploader of steps and workouts. watchOS allows about four refreshes an hour for an app in
+    /// the Smart Stack.
+    private let refreshInterval: TimeInterval = 15 * 60
 
     #if DEBUG
     static let debugOpenURL = ProcessInfo.processInfo.environment["GOAL_OPEN_URL"].flatMap(URL.init(string:))
@@ -115,22 +120,17 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificatio
 
     func applicationDidFinishLaunching() {
         UNUserNotificationCenter.current().delegate = self
-        RecapScheduler.registerCategories()
+        RecapScheduler.removeNightly()
         DeviceLink.shared.onAlert = { message in RecapScheduler.postAlert(message) }
         DeviceLink.shared.activate()
 
         Task { @MainActor in
             let model = AppModel.shared
-            var lastRecapMinutes: Int?
             model.onChange.append { data in
                 WidgetCenter.shared.reloadAllTimelines()
                 DeviceLink.shared.push(data, session: nil)
                 ProgressReminders.update(data)
-                Cheers.announceIfNew(AppModel.shared.tonightCelebration)
-                if data.preferences.recapMinutes != lastRecapMinutes {
-                    lastRecapMinutes = data.preferences.recapMinutes
-                    Task { await RecapScheduler.schedule(minutes: data.preferences.recapMinutes) }
-                }
+                Cheers.announceIfNew(AppModel.shared.celebration, day: AppModel.shared.yesterday)
             }
             await model.start()
             // Screen checks in the simulator skip permission prompts so they don't cover the screen.
@@ -142,10 +142,30 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificatio
             await model.refresh()
         }
         scheduleRefresh()
+        // The backend's silent push every 30 minutes wakes the app to upload (see wake-devices).
+        WKApplication.shared().registerForRemoteNotifications()
+    }
+
+    func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
+        Task { @MainActor in await AppModel.shared.registerPushToken(deviceToken) }
+    }
+
+    func didFailToRegisterForRemoteNotificationsWithError(_ error: Error) {
+        print("Remote notifications unavailable: \(error)")
+    }
+
+    /// The wake-up push: collect, upload, and pull.
+    func didReceiveRemoteNotification(_ userInfo: [AnyHashable: Any]) async -> WKBackgroundFetchResult {
+        await AppModel.shared.refresh()
+        return .newData
     }
 
     func applicationDidBecomeActive() {
         Task { @MainActor in await AppModel.shared.refresh() }
+    }
+
+    func applicationWillResignActive() {
+        AppModel.finishUploads()
     }
 
     func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
@@ -178,12 +198,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificatio
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let day = DayKey(response.notification.date)
         switch response.actionIdentifier {
-        case RecapScheduler.didNotOvereat:
-            await AppModel.shared.answer(.overeating, yes: false, day: day)
-        case RecapScheduler.overate:
-            await AppModel.shared.answer(.overeating, yes: true, day: day)
-        case UNNotificationDefaultActionIdentifier where response.notification.request.content.categoryIdentifier == RecapScheduler.category:
-            // The recap's questions are at the top of Today.
+        case UNNotificationDefaultActionIdentifier where response.notification.request.identifier.hasPrefix("cheer-"):
             await MainActor.run { NotificationCenter.default.post(name: .openToday, object: nil) }
         default:
             break

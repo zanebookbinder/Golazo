@@ -3,43 +3,47 @@ import Testing
 @testable import GoalKit
 
 struct CelebrationTests {
-    let today = DayKey(rawValue: "2026-09-28")!
+    let yesterday = DayKey(rawValue: "2026-09-28")!
     let goals = Goal.defaults(ownerId: "u")
 
     func results(_ statuses: [GoalType: DayStatus], value: Double? = 10) -> [GoalType: DaySummary] {
         Dictionary(uniqueKeysWithValues: statuses.map { type, status in
-            (type, DaySummary(ownerId: "u", date: today, goalId: type.rawValue, goalType: type, status: status,
+            (type, DaySummary(ownerId: "u", date: yesterday, goalId: type.rawValue, goalType: type, status: status,
                               value: value, confidence: .exact))
         })
     }
 
-    var perfectTonight: [GoalType: DayStatus] {
-        [.steps: .hit, .workout: .hit, .screenTime: .pending, .pickups: .pending, .overeating: .hit,
-         .wakeup: .hit, .phoneBeforeBed: .pending]
+    var perfect: [GoalType: DayStatus] {
+        [.steps: .hit, .workout: .hit, .screenTime: .hit, .pickups: .hit, .overeating: .hit,
+         .wakeup: .hit, .phoneBeforeBed: .hit]
     }
 
-    @Test func goooolWhenEverythingIsDoneOrStillOnTrack() {
-        let tonight = results(perfectTonight)
-        #expect(Celebrations.best(for: today, goals: goals) { goal, day in day == today ? tonight[goal.type] : nil } == .goooool)
+    @Test func goooolWhenEveryGoalIsConfirmed() {
+        let day = results(perfect)
+        #expect(Celebrations.best(for: yesterday, goals: goals) { goal, d in d == yesterday ? day[goal.type] : nil } == .goooool)
     }
 
     @Test func hatTrickAfterTwoPerfectDaysBefore() {
-        let tonight = results(perfectTonight)
-        var settled = perfectTonight.mapValues { _ in DayStatus.hit }
-        settled[.wakeup] = .off // weekend: doesn't count against it
-        let earlier = results(settled)
-        #expect(Celebrations.best(for: today, goals: goals) { goal, day in day == today ? tonight[goal.type] : earlier[goal.type] } == .hatTrick)
+        var earlierStatuses = perfect
+        earlierStatuses[.wakeup] = .off // weekend: doesn't count against it
+        let day = results(perfect), earlier = results(earlierStatuses)
+        #expect(Celebrations.best(for: yesterday, goals: goals) { goal, d in d == yesterday ? day[goal.type] : earlier[goal.type] } == .hatTrick)
     }
 
-    @Test func nothingWhenAGoalIsMissedOrNotDone() {
-        var statuses = perfectTonight
-        statuses[.screenTime] = .missed
-        let missed = results(statuses)
-        #expect(Celebrations.best(for: today, goals: goals) { goal, _ in missed[goal.type] } == nil)
+    @Test func nothingUntilEveryGoalIsConfirmed() {
+        var statuses = perfect
+        statuses[.screenTime] = .pending // not finalized yet
+        let unsettled = results(statuses)
+        #expect(Celebrations.best(for: yesterday, goals: goals) { goal, _ in unsettled[goal.type] } == nil)
 
-        statuses = perfectTonight
+        statuses = perfect
         statuses[.overeating] = .pending // not answered yet
         let unanswered = results(statuses)
-        #expect(Celebrations.best(for: today, goals: goals) { goal, _ in unanswered[goal.type] } == nil)
+        #expect(Celebrations.best(for: yesterday, goals: goals) { goal, _ in unanswered[goal.type] } == nil)
+
+        statuses = perfect
+        statuses[.pickups] = .missed
+        let missed = results(statuses)
+        #expect(Celebrations.best(for: yesterday, goals: goals) { goal, _ in missed[goal.type] } == nil)
     }
 }

@@ -530,6 +530,98 @@
             ]
           }
         },
+        "Device": {
+          "name": "Device",
+          "fields": {
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "ownerId": {
+              "name": "ownerId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "bundleId": {
+              "name": "bundleId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "environment": {
+              "name": "environment",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "createdAt": {
+              "name": "createdAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            },
+            "updatedAt": {
+              "name": "updatedAt",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": [],
+              "isReadOnly": true
+            }
+          },
+          "syncable": true,
+          "pluralName": "Devices",
+          "attributes": [
+            {
+              "type": "model",
+              "properties": {}
+            },
+            {
+              "type": "key",
+              "properties": {
+                "fields": [
+                  "ownerId",
+                  "id"
+                ]
+              }
+            },
+            {
+              "type": "auth",
+              "properties": {
+                "rules": [
+                  {
+                    "provider": "userPools",
+                    "ownerField": "ownerId",
+                    "allow": "owner",
+                    "identityClaim": "sub",
+                    "operations": [
+                      "create",
+                      "update",
+                      "delete",
+                      "read"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "primaryKeyInfo": {
+            "isCustomPrimaryKey": true,
+            "primaryKeyFieldName": "ownerId",
+            "sortKeyFieldNames": [
+              "id"
+            ]
+          }
+        },
         "Share": {
           "name": "Share",
           "fields": {
@@ -1033,6 +1125,40 @@
               "name": "changedAt",
               "isArray": false,
               "type": "AWSDateTime",
+              "isRequired": true
+            }
+          }
+        },
+        "registerDevice": {
+          "name": "registerDevice",
+          "isArray": false,
+          "type": {
+            "model": "Device"
+          },
+          "isRequired": false,
+          "arguments": {
+            "ownerId": {
+              "name": "ownerId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "id": {
+              "name": "id",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "bundleId": {
+              "name": "bundleId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "environment": {
+              "name": "environment",
+              "isArray": false,
+              "type": "String",
               "isRequired": true
             }
           }
