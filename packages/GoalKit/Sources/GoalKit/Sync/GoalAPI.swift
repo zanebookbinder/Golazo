@@ -81,6 +81,14 @@ public struct GoalAPI: Sendable {
         return wires.compactMap(\.model)
     }
 
+    /// Calorie summaries Muse pushed for the block (read-only here; Muse writes via API key).
+    public func calorieDays(ownerId: String, from: DayKey, through to: DayKey) async throws -> [CalorieDay] {
+        let wires = try await client.send("""
+            query CalorieDaysFor($ownerId: String!, $from: String!, $to: String!) { calorieDaysFor(ownerId: $ownerId, from: $from, to: $to) { \(CalorieDayWire.selection) } }
+            """, variables: RangeVars(ownerId: ownerId, from: from, to: to), field: "calorieDaysFor", as: [CalorieDayWire].self) ?? []
+        return wires.compactMap(\.model)
+    }
+
     // MARK: Sharing
 
     public func createInvite(ownerName: String) async throws -> Invite {
@@ -221,5 +229,20 @@ struct GoalWire: Codable, Sendable {
         guard let type = GoalType(rawValue: type) else { return nil }
         return Goal(id: id, ownerId: ownerId, type: type, target: target, active: active, days: Weekdays(rawValue: days),
                     workoutMeasure: workoutMeasure.flatMap(WorkoutMeasure.init(rawValue:)), updatedAt: changedAt)
+    }
+}
+
+struct CalorieDayWire: Decodable, Sendable {
+    var ownerId, sk, date: String
+    var intakeKcal, activeKcal, basalKcal, netKcal, cardioMinutes: Double?
+    var changedAt: Date
+
+    static let selection = "ownerId sk date intakeKcal activeKcal basalKcal netKcal cardioMinutes changedAt"
+
+    var model: CalorieDay? {
+        guard let day = DayKey(rawValue: date) else { return nil }
+        return CalorieDay(ownerId: ownerId, date: day, intakeKcal: intakeKcal, activeKcal: activeKcal,
+                          basalKcal: basalKcal, netKcal: netKcal, cardioMinutes: cardioMinutes,
+                          updatedAt: changedAt)
     }
 }

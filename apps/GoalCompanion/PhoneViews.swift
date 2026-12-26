@@ -45,6 +45,9 @@ struct PhoneTodayView: View {
                 QuestionsCard(day: day)
             }
             SideBySideToday(open: $open)
+            if let block = model.calorieBlockStats() {
+                Section { CalorieBlockCard(stats: block) }
+            }
             if model.tracksWeight {
             Section {
                 NavigationLink {

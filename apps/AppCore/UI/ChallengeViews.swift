@@ -113,3 +113,47 @@ struct GoalChallengeRow: View {
         return parts.joined(separator: " · ")
     }
 }
+
+/// The Jan 4 – Feb 11 calorie block: cardio minutes this week vs 120, and average daily
+/// deficit vs the 500–750 band. Data arrives via Muse's nightly CalorieDay push; cardio
+/// also counts local basketball/cycling/running workouts right away.
+struct CalorieBlockCard: View {
+    var stats: CalorieBlockStats
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Calorie block", systemImage: "flame").font(.headline)
+                Spacer()
+                Text("Day \(stats.dayNumber) of \(stats.totalDays)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            row(title: "Cardio this week",
+                value: "\(Int(stats.cardioMinutesThisWeek.rounded())) / \(Int(stats.weeklyCardioTarget)) min",
+                progress: stats.cardioProgress,
+                done: stats.cardioMinutesThisWeek >= stats.weeklyCardioTarget)
+            row(title: "Avg deficit",
+                value: deficitText,
+                progress: stats.deficitProgress,
+                done: stats.deficitInBand)
+        }
+    }
+
+    private var deficitText: String {
+        guard let average = stats.averageDeficit else { return "No data yet" }
+        let band = "\(Int(stats.deficitBand.lowerBound))–\(Int(stats.deficitBand.upperBound))"
+        return "\(Int(average.rounded())) / \(band) cal"
+    }
+
+    private func row(title: String, value: String, progress: Double, done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(value).font(.caption.monospacedDigit().bold())
+                    .foregroundStyle(done ? .green : .primary)
+            }
+            ProgressView(value: progress).tint(done ? .green : .blue)
+        }
+    }
+}

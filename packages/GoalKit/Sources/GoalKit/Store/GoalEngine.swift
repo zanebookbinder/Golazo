@@ -170,8 +170,31 @@ public actor GoalEngine {
                 data.summaries[summary.sortKey] = summary
             }
         }
+        await pullCalorieDays(ownerId: ownerId)
         await reevaluate(days: days)
         await flush()
+    }
+
+    /// Pulls Muse's pushed calorie summaries for the block. Best-effort: a backend that
+    /// predates CalorieDay (or any failure here) must not break the main sync.
+    public func pullCalorieDays(ownerId: String) async {
+        guard let api else { return }
+        let today = DayKey.today(calendar: calendar)
+        guard today >= CalorieBlock.start else { return }
+        do {
+            let remote = try await api.calorieDays(ownerId: ownerId, from: CalorieBlock.start,
+                                                   through: min(CalorieBlock.end, today))
+            await store.update { data in
+                var days = data.calorieDays ?? [:]
+                for day in remote {
+                    if let local = days[day.date.rawValue], local.updatedAt >= day.updatedAt { continue }
+                    days[day.date.rawValue] = day
+                }
+                data.calorieDays = days
+            }
+        } catch {
+            print("CalorieDay pull skipped: \(error.localizedDescription)")
+        }
     }
 
     /// Pulls summaries only, for history views that span months.

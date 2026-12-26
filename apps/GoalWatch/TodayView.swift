@@ -21,6 +21,10 @@ struct TodayView: View {
 
             SideBySideToday(open: $open)
 
+            if let block = model.calorieBlockStats() {
+                CalorieBlockCard(stats: block)
+            }
+
             if model.tracksWeight {
                 Section {
                     NavigationLink {

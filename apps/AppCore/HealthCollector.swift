@@ -193,6 +193,7 @@ extension HKWorkoutActivityType {
         case .running: "Running"
         case .walking: "Walking"
         case .cycling: "Cycling"
+        case .basketball: "Basketball"
         case .swimming: "Swimming"
         case .hiking: "Hiking"
         case .yoga: "Yoga"
